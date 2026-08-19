@@ -1,0 +1,183 @@
+HTML
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>球の回転・切断と表面マーカー観察シミュレーター</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: sans-serif; background-color: #1a1a1a; color: #fff; }
+        #info {
+            position: absolute; top: 10px; left: 10px;
+            background: rgba(0,0,0,0.75); padding: 15px; border-radius: 8px;
+            pointer-events: none; min-width: 200px;
+        }
+        #controls {
+            position: absolute; top: 10px; right: 10px;
+            background: rgba(0,0,0,0.75); padding: 15px; border-radius: 8px;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-size: 12px; margin-bottom: 2px; color: #ccc; }
+        input[type=range] { width: 200px; }
+    </style>
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <div id="info">
+        <h3>球の数値情報</h3>
+        <p>球の半径 (R): <span id="valR">5.00</span></p>
+        <p>切断位置 (d): <span id="valD">0.00</span></p>
+        <p>断面の半径 (r): <span id="valRadius">5.00</span></p>
+    </div>
+
+    <div id="controls">
+        <h3>操作パネル</h3>
+        <div class="control-group">
+            <label>切断位置 (d):</label>
+            <input type="range" id="cutSlider" min="-4.99" max="4.99" step="0.05" value="0">
+        </div>
+        <hr style="border:0; border-top:1px solid #444; margin:5px 0;">
+        <div class="control-group">
+            <label>球の回転 X軸 (°):</label>
+            <input type="range" id="rotX" min="0" max="360" step="1" value="0">
+        </div>
+        <div class="control-group">
+            <label>球の回転 Y軸 (°):</label>
+            <input type="range" id="rotY" min="0" max="360" step="1" value="0">
+        </div>
+        <div class="control-group">
+            <label>球の回転 Z軸 (°):</label>
+            <input type="range" id="rotZ" min="0" max="360" step="1" value="0">
+        </div>
+    </div>
+
+    <script>
+        const R = 5; // 球の半径
+
+        // シーン、カメラ、レンダラーの設定
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(12, 10, 16);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.localClippingEnabled = true; // 切断（クリッピング）を有効化
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+
+        // 光源
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        scene.add(dirLight);
+
+        // 切断用平面（水平切断）
+        const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+
+        // 回転させる「球体グループ」の作成
+        const sphereGroup = new THREE.Group();
+        scene.add(sphereGroup);
+
+        // 1. メインの球体
+        const sphereGeo = new THREE.SphereGeometry(R, 64, 64);
+        const sphereMat = new THREE.MeshStandardMaterial({
+            color: 0x3b82f6,
+            roughness: 0.3,
+            metalness: 0.1,
+            clippingPlanes: [clipPlane],
+            side: THREE.DoubleSide
+        });
+        const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+        sphereGroup.add(sphere);
+
+        // 2. 球の表面の中央にある「目印（黒/黄のマーカー）」
+        const markerGeo = new THREE.SphereGeometry(0.35, 32, 32);
+        const markerMat = new THREE.MeshBasicMaterial({ 
+            color: 0xffd700, // 黄色のマーカー
+            clippingPlanes: [clipPlane]
+        });
+        const marker = new THREE.Mesh(markerGeo, markerMat);
+        // 球の表面中央（正面 Z=R の位置）に少し食い込ませて配置
+        marker.position.set(0, 0, R * 0.98);
+        sphereGroup.add(marker);
+
+        // 3. 回転がわかりやすいように経緯線ワイヤーフレームを追加
+        const wireGeo = new THREE.SphereGeometry(R * 1.001, 24, 12);
+        const wireMat = new THREE.MeshBasicMaterial({ 
+            color: 0xffffff, 
+            wireframe: true, 
+            transparent: true, 
+            opacity: 0.25,
+            clippingPlanes: [clipPlane]
+        });
+        const wireFrame = new THREE.Mesh(wireGeo, wireMat);
+        sphereGroup.add(wireFrame);
+
+        // 4. 切断面のディスク（断面の強調表示）
+        const capGeo = new THREE.CircleGeometry(R, 64);
+        const capMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide });
+        const capMesh = new THREE.Mesh(capGeo, capMat);
+        capMesh.rotation.x = Math.PI / 2;
+        scene.add(capMesh);
+
+        // UIコントロール
+        const cutSlider = document.getElementById('cutSlider');
+        const rotXInput = document.getElementById('rotX');
+        const rotYInput = document.getElementById('rotY');
+        const rotZInput = document.getElementById('rotZ');
+
+        const valD = document.getElementById('valD');
+        const valRadius = document.getElementById('valRadius');
+
+        function updateScene() {
+            // 球グループの自由回転
+            const radX = THREE.MathUtils.degToRad(parseFloat(rotXInput.value));
+            const radY = THREE.MathUtils.degToRad(parseFloat(rotYInput.value));
+            const radZ = THREE.MathUtils.degToRad(parseFloat(rotZInput.value));
+            sphereGroup.rotation.set(radX, radY, radZ);
+
+            // 切断位置の更新
+            const d = parseFloat(cutSlider.value);
+            clipPlane.constant = d;
+
+            // 断面半径の計算 (r = √(R² - d²))
+            const r = Math.sqrt(Math.max(0, R * R - d * d));
+
+            // 断面ディスクの更新
+            capMesh.position.y = d;
+            capMesh.scale.set(r / R, r / R, 1);
+            capMesh.visible = r > 0;
+
+            // 数値表示の更新
+            valD.textContent = d.toFixed(2);
+            valRadius.textContent = r.toFixed(2);
+        }
+
+        // イベントリスナーの追加
+        cutSlider.addEventListener('input', updateScene);
+        rotXInput.addEventListener('input', updateScene);
+        rotYInput.addEventListener('input', updateScene);
+        rotZInput.addEventListener('input', updateScene);
+
+        updateScene();
+
+        // アニメーション描画ループ
+        function animate() {
+            requestAnimationFrame(animate);
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // ウィンドウリサイズ対応
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
